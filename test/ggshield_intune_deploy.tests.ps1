@@ -172,6 +172,7 @@ function New-Config([hashtable]$Override = @{}) {
 }
 
 function Get-LogText { return ($script:Log -join "`n") }
+# Collect results with @() before counting. A single PSCustomObject has no Count in PowerShell 5.1.
 function Get-Calls([string]$Pattern) { return @($script:Calls | Where-Object { "$($_.Args -join ' ')" -match $Pattern }) }
 
 # Fakes for everything that touches GitHub, the registry, Authenticode and ggshield.exe.
@@ -672,7 +673,7 @@ Test-Case 'SHA256 mismatch: exit 4, existing installation intact' {
     Assert-Contains (Get-LogText) 'SHA256 mismatch'
     Assert-Contains ([IO.File]::ReadAllText($existing)) 'version=1.56.1' 'existing ggshield kept'
     Assert-Equal (@(Get-ChildItem -LiteralPath $sb.ZipDir -Force | ForEach-Object Name) -join ',') 'bin' 'staging folder removed'
-    Assert-Equal (Get-Calls 'plugin').Count 0 'deployment stopped'
+    Assert-Equal @(Get-Calls 'plugin').Count 0 'deployment stopped'
 }
 
 Test-Case 'missing GitHub digest: exit 4 before anything is downloaded' {
@@ -793,8 +794,8 @@ Test-Case 'rerun is idempotent: nothing downloaded, nothing rewritten' {
     Assert-Equal $script:UserPath $path
     Assert-BytesEqual ([IO.File]::ReadAllBytes((Join-Path $hook 'pre-commit'))) $hookBytes 'hook'
     Assert-BytesEqual ([IO.File]::ReadAllBytes((Join-Path (Join-Path $sb.Home '.claude') 'settings.json'))) $settings 'claude settings'
-    Assert-Equal (Get-Calls 'install --mode global --hook-type pre-commit').Count 0 'pre-commit not reinstalled'
-    Assert-Equal (Get-Calls 'plugin install').Count 0 'plugin not reinstalled'
+    Assert-Equal @(Get-Calls 'install --mode global --hook-type pre-commit').Count 0 'pre-commit not reinstalled'
+    Assert-Equal @(Get-Calls 'plugin install').Count 0 'plugin not reinstalled'
     Assert-Contains (Get-LogText) 'already installed - skipping'
 }
 
@@ -826,7 +827,7 @@ Test-Case 'a pin upgrades and downgrades deterministically, and the install path
     Assert-Equal (Invoke-TestDeployment (New-Config @{ GgshieldVersion = 'v1.57.0'; AiAgents = 'claude-code kiro' })) 0 (Get-LogText)
     Assert-Contains ([IO.File]::ReadAllText($exe)) 'version=1.57.0'
     Assert-Equal $script:ApiCalls[0] 'https://api.github.com/repos/GitGuardian/ggshield/releases/tags/v1.57.0'
-    $ai = Get-Calls '--hook-type (claude-code|kiro)'
+    $ai = @(Get-Calls '--hook-type (claude-code|kiro)')
     Assert-Equal $ai.Count 2
     foreach ($c in $ai) { Assert-Equal $c.Exe $exe 'assistant hooks are installed by the binary at the stable path' }
     Assert-Equal (@(Get-ChildItem -LiteralPath $sb.ZipDir -Force | ForEach-Object Name) -join ',') 'bin' 'previous copy removed'
@@ -1009,7 +1010,7 @@ Test-Case 'blank instance: ggshield config untouched, token scoped to the US def
     . $CommonFakes
     Add-Release $sb '1.57.0' -Latest
     Assert-Equal (Invoke-TestDeployment (New-Config)) 0
-    Assert-Equal (Get-Calls '^config set').Count 0
+    Assert-Equal @(Get-Calls '^config set').Count 0
     Assert-Equal $script:InstallEnv.Instance 'https://dashboard.gitguardian.com'
 }
 
@@ -1019,7 +1020,7 @@ Test-Case 'failing ggshield config set instance: exit 1' {
     Add-Release $sb '1.57.0' -Latest
     $script:Fake.ConfigExit = 2
     Assert-Equal (Invoke-TestDeployment (New-Config @{ Instance = 'https://gg.example.com' })) 1
-    Assert-Equal (Get-Calls 'plugin').Count 0
+    Assert-Equal @(Get-Calls 'plugin').Count 0
 }
 
 Test-Case 'token: only in the environment during plugin install, scoped, dotenv off, restored, never logged' {
@@ -1064,7 +1065,7 @@ Test-Case 'plugin missing and no token: exit 1; already healthy plugin needs no 
     . $CommonFakes
     Add-Release $sb '1.57.0' -Latest
     Assert-Equal (Invoke-TestDeployment (New-Config @{ GgToken = '  ' })) 1
-    Assert-Equal (Get-Calls 'plugin install').Count 0
+    Assert-Equal @(Get-Calls 'plugin install').Count 0
     $script:Fake.Plugin = 'enabled'
     Assert-Equal (Invoke-TestDeployment (New-Config @{ GgToken = '' })) 0 (Get-LogText)
 }
@@ -1075,15 +1076,15 @@ Test-Case 'plugin states: disabled is enabled, failed-to-load is reinstalled, st
     Add-Release $sb '1.57.0' -Latest
     $script:Fake.Plugin = 'disabled'
     Assert-Equal (Invoke-TestDeployment (New-Config @{ GgToken = '' })) 0 (Get-LogText)
-    Assert-Equal (Get-Calls 'plugin enable').Count 1
-    Assert-Equal (Get-Calls 'plugin install').Count 0
+    Assert-Equal @(Get-Calls 'plugin enable').Count 1
+    Assert-Equal @(Get-Calls 'plugin install').Count 0
 
     foreach ($bad in 'enabled, FAILED TO LOAD: boom', 'enabled in config, but not loaded') {
         $script:Fake.Plugin = $bad
         $script:Fake.PluginAfterInstall = 'enabled'
         $script:Calls.Clear()
         Assert-Equal (Invoke-TestDeployment (New-Config)) 0 "reinstall fixes '$bad'"
-        Assert-Equal (Get-Calls 'plugin install').Count 1
+        Assert-Equal @(Get-Calls 'plugin install').Count 1
         $script:Fake.Plugin = $bad
         Assert-Equal (Invoke-TestDeployment (New-Config @{ GgToken = '' })) 5 "no token to reinstall '$bad'"
         $script:Fake.Plugin = $bad
@@ -1142,7 +1143,7 @@ Test-Case 'pre-commit: an existing non-shell hook is refused (exit 6) and never 
     [IO.File]::WriteAllBytes($hook, $py)
     Assert-Equal (Invoke-TestDeployment (New-Config @{ AiAgents = 'kiro' })) 6
     Assert-BytesEqual ([IO.File]::ReadAllBytes($hook)) $py
-    Assert-Equal (Get-Calls 'hook-type pre-commit').Count 0 'ggshield install not called'
+    Assert-Equal @(Get-Calls 'hook-type pre-commit').Count 0 'ggshield install not called'
     Assert-Contains (Get-LogText) 'not a shell script'
 }
 
@@ -1168,7 +1169,7 @@ Test-Case 'pre-commit: a relative global core.hooksPath is refused (exit 6)' {
     & $script:GitExe config --global core.hooksPath '.githooks'
     Assert-Equal (Invoke-TestDeployment (New-Config)) 6
     Assert-Contains (Get-LogText) 'relative'
-    Assert-Equal (Get-Calls 'hook-type pre-commit').Count 0
+    Assert-Equal @(Get-Calls 'hook-type pre-commit').Count 0
 }
 
 Test-Case 'pre-commit: ggshield install failure is exit 6' {
@@ -1185,13 +1186,13 @@ Test-Case 'pre-commit: RequireLogin defers the hook until the developer is logge
     Add-Release $sb '1.57.0' -Latest
     $script:Fake.LoggedIn = $false
     Assert-Equal (Invoke-TestDeployment (New-Config @{ RequireLogin = $true; AiAgents = 'kiro' })) 0 (Get-LogText)
-    Assert-Equal (Get-Calls 'hook-type pre-commit').Count 0
-    Assert-Equal (Get-Calls 'hook-type kiro').Count 1
+    Assert-Equal @(Get-Calls 'hook-type pre-commit').Count 0
+    Assert-Equal @(Get-Calls 'hook-type kiro').Count 1
     Assert-Contains (Get-LogText) 'pre-commit hook deferred'
     Assert-NotContains (Get-LogText) 'commits are blocked until'
     $script:Fake.LoggedIn = $true
     Assert-Equal (Invoke-TestDeployment (New-Config @{ RequireLogin = $true })) 0 (Get-LogText)
-    Assert-Equal (Get-Calls 'hook-type pre-commit').Count 1
+    Assert-Equal @(Get-Calls 'hook-type pre-commit').Count 1
 }
 
 Test-Case 'pre-commit: rerun does not append twice nor add a second PATH fallback' {
@@ -1223,7 +1224,7 @@ Test-Case 'AI hooks: only the selected assistants, none skips, names are case/co
     Assert-Equal ($agents -join ',') 'claude-code,kiro,junie'
     $script:Calls.Clear()
     Assert-Equal (Invoke-TestDeployment (New-Config @{ AiAgents = 'none' })) 0
-    Assert-Equal (Get-Calls 'hook-type (?!pre-commit)').Count 0
+    Assert-Equal @(Get-Calls 'hook-type (?!pre-commit)').Count 0
     Assert-Contains (Get-LogText) 'AI hooks skipped'
 }
 
@@ -1232,11 +1233,11 @@ Test-Case 'AI hooks: an unknown name or a failing install is exit 7 but the othe
     . $CommonFakes
     Add-Release $sb '1.57.0' -Latest
     Assert-Equal (Invoke-TestDeployment (New-Config @{ AiAgents = 'bogus kiro' })) 7
-    Assert-Equal (Get-Calls 'hook-type kiro').Count 1
+    Assert-Equal @(Get-Calls 'hook-type kiro').Count 1
     $script:Fake.AiExit['codex'] = 1
     $script:Calls.Clear()
     Assert-Equal (Invoke-TestDeployment (New-Config @{ AiAgents = 'codex cursor' })) 7
-    Assert-Equal (Get-Calls 'hook-type cursor').Count 1
+    Assert-Equal @(Get-Calls 'hook-type cursor').Count 1
 }
 
 Test-Case 'AI hooks: Claude Code command is repaired after every install' {
