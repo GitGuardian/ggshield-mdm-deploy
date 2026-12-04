@@ -1,6 +1,6 @@
 # ggshield MDM Deploy
 
-MDM scripts to deploy and keep [ggshield](https://github.com/GitGuardian/ggshield) up to date on macOS.
+MDM scripts to deploy [ggshield](https://github.com/GitGuardian/ggshield) on macOS and Windows.
 
 Inspired by [Installomator](https://github.com/Installomator/Installomator).
 
@@ -10,6 +10,7 @@ Inspired by [Installomator](https://github.com/Installomator/Installomator).
 | ----------------------------- | --------- | --------------------------------------------------- |
 | [Iru](iru/) (formerly Kandji) | `iru/`    | Audit & remediation scripts for Iru Custom Scripts  |
 | [Jamf Pro](jamf/)             | `jamf/`   | Install script and Extension Attribute for Jamf Pro |
+| [Microsoft Intune](intune/)   | `intune/` | Windows x64 platform script for per-user deployment |
 
 ## Structure
 
@@ -28,13 +29,15 @@ jamf/
   ggshield_configure_eu.sh                # -> ../shared/ggshield_configure_eu.sh (symlink)
   ggshield_configure_self_hosted.sh       # -> ../shared/ggshield_configure_self_hosted.sh (symlink)
   jamf_ea_ggshield_version.sh
+intune/
+  ggshield-intune-deploy.ps1              # Windows x64 deployment script
 ```
 
-The install logic lives in `shared/ggshield_install.sh`. Platform directories symlink to it. When uploading to your MDM, copy the resolved file contents.
+The macOS install logic lives in `shared/ggshield_install.sh`. The Iru and Jamf directories symlink to it. When uploading to your MDM, copy the resolved file contents.
 
-## How It Works
+## macOS Installation
 
-The install script:
+The shared install script installs or updates ggshield:
 
 1. Fetches the latest ggshield release from GitHub (supports both Apple Silicon and Intel)
 2. Verifies the `.pkg` signature via Gatekeeper (`spctl`) and validates the GitGuardian Team ID (`N67C7J5WQ9`)
@@ -43,8 +46,10 @@ The install script:
 
 ## Instance Configuration
 
+For Intune, set `$Instance` in the [Windows deployment script](intune/ggshield-intune-deploy.ps1) to select the EU dashboard or a self-hosted dashboard. Follow the [Intune setup instructions](intune/) to deploy it and configure developer sign-in.
+
 By default ggshield talks to GitGuardian's public SaaS dashboard. If your organization uses the
-EU-hosted dashboard or a self-hosted instance, run one of the configuration scripts after install:
+EU-hosted dashboard or a self-hosted instance on macOS, run one of the configuration scripts after install:
 
 - `ggshield_configure_eu.sh` — points ggshield at `https://dashboard.eu1.gitguardian.com`, no
   editing required.

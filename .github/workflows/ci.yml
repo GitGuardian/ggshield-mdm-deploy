@@ -17,3 +17,11 @@ jobs:
         run: dprint check
       - name: Test
         run: bats test/
+
+  intune-test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Test Intune deployment script
+        shell: powershell
+        run: ./test/ggshield_intune_deploy.tests.ps1
